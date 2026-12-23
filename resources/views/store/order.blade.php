@@ -44,11 +44,11 @@
                         Silakan selesaikan pembayaran sebesar <strong>Rp{{ number_format($order->amount, 0, ',', '.') }}</strong> untuk membuka akses file/materi.
                     </p>
 
-                    @if($order->payment_url)
-                        <a href="{{ $order->payment_url }}" target="_blank"
-                           class="inline-block bg-blue-700 hover:bg-blue-800 text-white font-bold px-6 py-3 rounded-xl text-sm">
+                    @if(!empty($snapToken))
+                        <button type="button" id="pay-button"
+                                class="inline-block bg-blue-700 hover:bg-blue-800 text-white font-bold px-6 py-3 rounded-xl text-sm cursor-pointer">
                             Bayar Sekarang
-                        </a>
+                        </button>
                     @endif
 
                     @if(app()->environment('local'))
@@ -105,4 +105,27 @@
         </div>
     </div>
 </div>
+@if($order->status === 'pending' && !empty($snapToken))
+    @php
+        $snapJsUrl = config('midtrans.is_production')
+            ? 'https://app.midtrans.com/snap/snap.js'
+            : 'https://app.sandbox.midtrans.com/snap/snap.js';
+    @endphp
+    <script src="{{ $snapJsUrl }}" data-client-key="{{ config('midtrans.client_key') }}"></script>
+    <script>
+        document.getElementById('pay-button').addEventListener('click', function () {
+            window.snap.pay('{{ $snapToken }}', {
+                onSuccess: function () {
+                    window.location.reload();
+                },
+                onPending: function () {
+                    window.location.reload();
+                },
+                onError: function () {
+                    alert('Pembayaran gagal atau dibatalkan. Silakan coba lagi.');
+                }
+            });
+        });
+    </script>
+@endif
 @endsection

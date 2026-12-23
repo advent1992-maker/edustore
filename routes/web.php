@@ -19,6 +19,7 @@ Route::post('/checkout/{slug}', [CheckoutController::class, 'process'])->name('c
 Route::get('/pesanan/{invoice}', [CheckoutController::class, 'showOrder'])->name('order.show');
 Route::post('/pesanan/{invoice}/simulasi-bayar', [CheckoutController::class, 'simulatePay'])->name('order.simulate');
 Route::get('/pesanan/{invoice}/unduh', [CheckoutController::class, 'downloadFile'])->name('order.download');
+Route::post('/midtrans/notification', [CheckoutController::class, 'midtransNotification'])->name('midtrans.notification');
 
 // Halaman Khusus Ruang Belajar Peserta (Video & Web Tryout Berbatas Waktu)
 Route::prefix('ruang-belajar')->name('course.')->group(function () {

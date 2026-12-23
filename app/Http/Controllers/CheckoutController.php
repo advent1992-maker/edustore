@@ -7,9 +7,19 @@ use App\Models\Product;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Midtrans\Config;
+use Midtrans\Snap;
 
 class CheckoutController extends Controller
 {
+    public function __construct()
+    {
+        Config::$serverKey = config('midtrans.server_key');
+        Config::$isProduction = (bool) config('midtrans.is_production', false);
+        Config::$isSanitized = (bool) config('midtrans.is_sanitized', true);
+        Config::$is3ds = (bool) config('midtrans.is_3ds', true);
+    }
+
     public function form($slug)
     {
         $product = Product::where('slug', $slug)->where('is_active', true)->firstOrFail();
@@ -52,10 +62,78 @@ class CheckoutController extends Controller
             ->with('product.lessons')
             ->firstOrFail();
 
-        return view('store.order', compact('order'));
+        $snapToken = null;
+
+        // Buat Snap Token jika pesanan masih pending
+        if ($order->status === 'pending') {
+            $params = [
+                'transaction_details' => [
+                    'order_id'     => $order->invoice_code,
+                    'gross_amount' => (int) $order->amount,
+                ],
+                'customer_details' => [
+                    'first_name' => $order->buyer_name,
+                    'email'      => $order->buyer_email,
+                    'phone'      => $order->buyer_whatsapp,
+                ],
+                'item_details' => [
+                    [
+                        'id'       => (string) $order->product->id,
+                        'price'    => (int) $order->amount,
+                        'quantity' => 1,
+                        'name'     => Str::limit($order->product->title, 50, ''),
+                    ],
+                ],
+            ];
+
+            $snapToken = Snap::getSnapToken($params);
+        }
+
+        return view('store.order', compact('order', 'snapToken'));
     }
 
-    // Simulasi bayar lunas untuk testing lokal (nanti diganti webhook Tripay/Midtrans)
+    // Webhook notifikasi otomatis dari Midtrans
+    public function midtransNotification(Request $request)
+    {
+        $serverKey = config('midtrans.server_key');
+        $hashed = hash(
+            'sha512',
+            $request->order_id . $request->status_code . $request->gross_amount . $serverKey
+        );
+
+        if ($hashed !== $request->signature_key) {
+            return response()->json(['message' => 'Invalid signature'], 403);
+        }
+
+        $order = Order::where('invoice_code', $request->order_id)->first();
+
+        if (!$order) {
+            return response()->json(['message' => 'Order not found'], 404);
+        }
+
+        $transactionStatus = $request->transaction_status;
+        $paymentType = $request->payment_type;
+
+        if ($transactionStatus === 'capture' || $transactionStatus === 'settlement') {
+            if ($order->status !== 'paid') {
+                $order->update([
+                    'status'         => 'paid',
+                    'payment_method' => strtoupper(str_replace('_', ' ', $paymentType)),
+                    'paid_at'        => now(),
+                ]);
+
+                $order->activateCourseAccess();
+            }
+        } elseif (in_array($transactionStatus, ['deny', 'expire', 'cancel'])) {
+            $order->update([
+                'status' => 'failed',
+            ]);
+        }
+
+        return response()->json(['message' => 'OK']);
+    }
+
+    // Simulasi bayar lunas untuk testing lokal
     public function simulatePay(Request $request, $invoice)
     {
         abort_unless(app()->environment('local'), 403);
@@ -64,7 +142,7 @@ class CheckoutController extends Controller
             ->where('access_token', $request->query('token'))
             ->firstOrFail();
 
-       $order->update([
+        $order->update([
             'status'         => 'paid',
             'payment_method' => 'Simulasi QRIS',
             'paid_at'        => now(),
