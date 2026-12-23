@@ -62,10 +62,10 @@ class CheckoutController extends Controller
             ->with('product.lessons')
             ->firstOrFail();
 
-        $snapToken = null;
+$snapToken = $order->snap_token;
 
-        // Buat Snap Token jika pesanan masih pending
-        if ($order->status === 'pending') {
+        // Buat Snap Token HANYA jika pesanan masih pending dan belum punya token
+        if ($order->status === 'pending' && empty($snapToken)) {
             $params = [
                 'transaction_details' => [
                     'order_id'     => $order->invoice_code,
@@ -87,7 +87,9 @@ class CheckoutController extends Controller
             ];
 
             $snapToken = Snap::getSnapToken($params);
+            $order->update(['snap_token' => $snapToken]);
         }
+
 
         return view('store.order', compact('order', 'snapToken'));
     }
